@@ -1,0 +1,114 @@
+diff --git a/src/tick_trace.h b/src/tick_trace.h
+new file mode 100644
+index 0000000..f6a2caa
+--- /dev/null
++++ b/src/tick_trace.h
+@@ -0,0 +1,67 @@
++/*
++ * OpenTyrian: A modern cross-platform port of Tyrian
++ * Copyright (C) The OpenTyrian Development Team
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ */
++#ifndef TICK_TRACE_H
++#define TICK_TRACE_H
++
++// Writes one JSON line to stdout per completed simulation update.
++// Off unless compiled with -DTRACE_TICKS.  Include from one source file only.
++//
++//   run    level start, from 0
++//   tick   update within the run, from 0
++//   early  1 if the update left through the in-game help shortcut, which skips
++//          the end-of-update checks; otherwise 0
++
++#ifdef TRACE_TICKS
++
++#include <stdio.h>
++#include <stdlib.h>
++
++static long traceRun = -1;
++static long traceTick = 0;
++
++static void traceTicksBegin(void)
++{
++	++traceRun;
++	traceTick = 0;
++}
++
++static void traceTickEnd(int early, int curLoc, int x, int y, int endLevel)
++{
++	if (printf("{\"run\":%ld,\"tick\":%ld,\"early\":%d,\"curLoc\":%d,\"x\":%d,\"y\":%d,\"endLevel\":%d}\n",
++	           traceRun, traceTick, early, curLoc, x, y, endLevel) < 0 ||
++	    fflush(stdout) != 0)
++	{
++		fputs("tick trace: write failed\n", stderr);
++		exit(EXIT_FAILURE);
++	}
++
++	++traceTick;
++}
++
++#define TRACE_TICKS_BEGIN() traceTicksBegin()
++#define TRACE_TICK_END(early, curLoc, x, y, endLevel) traceTickEnd(early, curLoc, x, y, endLevel)
++
++#else
++
++#define TRACE_TICKS_BEGIN() ((void)0)
++#define TRACE_TICK_END(early, curLoc, x, y, endLevel) ((void)0)
++
++#endif
++
++#endif /* TICK_TRACE_H */
+diff --git a/src/tyrian2.c b/src/tyrian2.c
+index d45a662..33de813 100644
+--- a/src/tyrian2.c
++++ b/src/tyrian2.c
+@@ -46,6 +46,7 @@
+ #include "picload.h"
+ #include "shots.h"
+ #include "sprite.h"
++#include "tick_trace.h"
+ #include "vga256d.h"
+ #include "video.h"
+ 
+@@ -936,6 +937,8 @@ start_level_first:
+ 	BKwrap2 = BKwrap2to = &megaData2.mainmap[1][0];
+ 	BKwrap3 = BKwrap3to = &megaData3.mainmap[1][0];
+ 
++	TRACE_TICKS_BEGIN();
++
+ level_loop:
+ 
+ 	//tempScreenSeg = game_screen; /* side-effect of game_screen */
+@@ -2059,7 +2062,10 @@ draw_player_shot_loop_end:
+ 			skipStarShowVGA = false;
+ 			JE_mainKeyboardInput();
+ 			if (skipStarShowVGA)
++			{
++				TRACE_TICK_END(1, curLoc, player[0].x, player[0].y, endLevel);
+ 				goto level_loop;
++			}
+ 		}
+ 
+ #ifdef NDEBUG
+@@ -2258,6 +2264,8 @@ draw_player_shot_loop_end:
+ 		}
+ 	}
+ 
++	TRACE_TICK_END(0, curLoc, player[0].x, player[0].y, endLevel);
++
+ 	/*Other Network Functions*/
+ 	JE_handleChat();
+ 
