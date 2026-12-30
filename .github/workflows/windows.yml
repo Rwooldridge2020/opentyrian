@@ -62,9 +62,11 @@ jobs:
           cp opentyrian.exe dist/opentyrian/
           # bundle every non-system DLL the exe needs (SDL2, SDL2_net, compiler runtime)
           bundle_dlls() {
-            local name arrow path rest
-            ldd "$1" | while read -r name arrow path rest; do
+            local name arrow path rest fallback
+            echo "Inspecting $1"
+            ldd "$1" | tee /dev/stderr | while read -r name arrow path rest; do
               [[ $arrow == '=>' ]] || continue
+              fallback=0
               case ${path,,} in
                 /c/windows/*|*/system32/*) continue ;;
                 not)
@@ -73,6 +75,7 @@ jobs:
                   case ${name,,} in api-ms-win-*.dll|ext-ms-win-*.dll) continue ;; esac
                   if [[ -f "$MINGW_PREFIX/bin/$name" ]]; then
                     path="$MINGW_PREFIX/bin/$name"
+                    fallback=1
                   elif [[ -f "/c/Windows/System32/$name" ]]; then
                     continue
                   else
@@ -80,7 +83,12 @@ jobs:
                     exit 1
                   fi ;;
               esac
-              cp -- "$path" dist/opentyrian/
+              # A DLL found by name may have its own imports missing from ldd's tree.
+              [[ -f "dist/opentyrian/$name" ]] && continue
+              cp -- "$path" "dist/opentyrian/$name"
+              if (( fallback )); then
+                bundle_dlls "$path"
+              fi
             done
           }
           bundle_dlls opentyrian.exe
@@ -104,6 +112,7 @@ jobs:
             bundle_dlls "$MINGW_PREFIX/bin/SDL3.dll"
             license SDL3.dll SDL3
           fi
+          ls -l dist/opentyrian/
           cd dist && zip -r "../opentyrian-windows-${{ matrix.arch }}.zip" opentyrian
       - name: Extract the package
         run: mkdir -p /tmp/pkgtest && unzip -q "opentyrian-windows-${{ matrix.arch }}.zip" -d /tmp/pkgtest
@@ -120,6 +129,7 @@ jobs:
             test -s "licenses/$name.txt" || { echo "::error::licenses/$name.txt is missing or empty"; exit 1; }
           done
       - name: Verify the package runs from a clean directory
+        timeout-minutes: 1
         run: cd / && PATH=/c/Windows/System32 /tmp/pkgtest/opentyrian/opentyrian.exe --help
       - uses: actions/upload-artifact@v7
         with:
