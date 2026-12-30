@@ -39,7 +39,11 @@ export function* demoKeys(data: Uint8Array) {
 // Capture flat integer fields at the same boundary in both implementations.
 export type Sample = { tick: number, keys: number, calls: number, [field: string]: number }
 
-export function compare(expected: Iterable<Sample>, actual: Iterable<Sample>) {
+// count is the length both traces must have. Take it from a reviewed reference
+// run, never from the traces under test: they can stop or overrun together.
+export function compare(expected: Iterable<Sample>, actual: Iterable<Sample>, count: number) {
+  if (!Number.isSafeInteger(count) || count < 1)
+    throw new Error(`Expected count must be a positive safe integer, got ${count}`)
   const a = expected[Symbol.iterator]()
   const b = actual[Symbol.iterator]()
   for (let tick = 0; ; tick++) {
@@ -47,9 +51,11 @@ export function compare(expected: Iterable<Sample>, actual: Iterable<Sample>) {
     const right = b.next()
     if (left.done && right.done) {
       if (!tick) throw new Error('Empty traces')
+      if (tick !== count) throw new Error(`Expected ${count} ticks, both traces stop after ${tick}`)
       return tick
     }
     if (left.done || right.done) throw new Error(`Length mismatch at tick ${tick}`)
+    if (tick === count) throw new Error(`Expected ${count} ticks, both traces continue`)
     const x = left.value
     const y = right.value
     if (x.tick !== tick || y.tick !== tick) throw new Error(`Expected tick ${tick}`)

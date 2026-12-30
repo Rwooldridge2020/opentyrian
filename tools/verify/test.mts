@@ -35,12 +35,31 @@ test('big-endian wait, zero run, terminal byte, sliced buffer and invalid length
 test('first difference, missing field, skipped tick, truncated and empty traces', () => {
   const a = {tick:0, calls:0, keys:0}
   const b = {tick:1, calls:2, keys:3, x:5}
-  assert.equal(compare([a,b],[a,b]),2)
-  assert.throws(() => compare([a,b,b],[a,{...b,x:6},a]), /tick 1 x: expected 5, got 6/)
-  assert.throws(() => compare([a],[{...a,y:0}]), /tick 0 y/)
-  assert.throws(() => compare([b],[b]), /Expected tick 0/)
-  assert.throws(() => compare([a,b],[a]), /Length mismatch at tick 1/)
-  assert.throws(() => compare([],[]), /Empty/)
+  assert.equal(compare([a,b],[a,b],2),2)
+  assert.throws(() => compare([a,b,b],[a,{...b,x:6},a],3), /tick 1 x: expected 5, got 6/)
+  assert.throws(() => compare([a],[{...a,y:0}],1), /tick 0 y/)
+  assert.throws(() => compare([b],[b],1), /Expected tick 0/)
+  assert.throws(() => compare([a,b],[a],2), /Length mismatch at tick 1/)
+  assert.throws(() => compare([],[],1), /Empty/)
+})
+
+test('both traces must have the independently expected count', () => {
+  const full = [0,1,2,3].map(tick => ({tick, calls:tick, keys:0}))
+  const past = {tick:4, calls:4, keys:0}
+  assert.equal(compare(full,full,4),4)
+  assert.throws(() => compare(full,full,3), /Expected 3 ticks, both traces continue/)
+  assert.throws(() => compare(full,full,5), /Expected 5 ticks, both traces stop after 4/)
+  const short = full.slice(0,2)
+  assert.throws(() => compare(short,short,4), /both traces stop after 2/)
+  const long = [...full, past]
+  assert.throws(() => compare(long,long,4), /both traces continue/)
+  const skipped = [full[0], full[1], full[3], past]
+  assert.throws(() => compare(skipped,skipped,4), /Expected tick 2/)
+  assert.throws(() => compare(full,skipped,4), /Expected tick 2/)
+  const repeated = [full[0], full[1], full[1], full[2]]
+  assert.throws(() => compare(repeated,repeated,4), /Expected tick 2/)
+  for (const n of [0,-1,1.5,NaN,Infinity,2**53,'4',undefined])
+    assert.throws(() => compare(full,full,n as number), /positive safe integer/)
 })
 
 test('signed halves and integer storage boundaries', () => {
