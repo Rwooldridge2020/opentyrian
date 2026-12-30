@@ -151,8 +151,8 @@ static op_type op[MAXOPERATORS];
 static Bits int_samplerate;
 
 static Bit8u status;
-static Bit32u opl_index;
 #if defined(OPLTYPE_IS_OPL3)
+static Bit32u opl_index;
 static Bit8u adlibreg[512];	// adlib register set (including second set)
 static Bit8u wave_sel[44];		// waveform selection
 #else
@@ -675,7 +675,9 @@ void adlib_init(Bit32u samplerate) {
 	}
 
 	status = 0;
+#if defined(OPLTYPE_IS_OPL3)
 	opl_index = 0;
+#endif
 
 
 	// create vibrato table
@@ -1064,13 +1066,15 @@ Bitu adlib_reg_read(Bitu port) {
 }
 
 void adlib_write_index(Bitu port, Bit8u val) {
-	(void) port;
-	opl_index = val;
 #if defined(OPLTYPE_IS_OPL3)
+	opl_index = val;
 	if ((port&3)!=0) {
 		// possibly second set
 		if (((adlibreg[0x105]&1)!=0) || (opl_index==5)) opl_index |= ARC_SECONDSET;
 	}
+#else
+	(void) port;
+	(void) val;
 #endif
 }
 

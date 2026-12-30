@@ -43,8 +43,6 @@ JE_word tempVolume;
 // The PIT was configured to generate an interrupt every `speed` cycles, which
 // decremented `frameCount`.
 
-static Uint16 frameSpeed = 0x4300;
-
 // Fixed point UQ6.10 in milliseconds.
 static Uint16 framePeriod = ((Uint64)0x4300 << 10) * 1000 * 88 * 3 / 315000000;
 
@@ -54,7 +52,6 @@ static Uint32 frameCount2End = 0;
 
 void setFrameSpeed(Uint16 speed)  // FKA NortSong.speed and NortSong.setTimerInt
 {
-	frameSpeed = speed;
 	framePeriod = ((Uint64)speed << 10) * 1000 * 88 * 3 / 315000000;
 
 	Uint32 now = SDL_GetTicks() << 10;

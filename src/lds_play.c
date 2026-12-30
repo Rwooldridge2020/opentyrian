@@ -77,7 +77,7 @@ static SoundBank *soundbank = NULL;
 static Channel channel[9];
 static Position *positions = NULL;
 
-static Uint8 fmchip[0xff], jumping, fadeonoff, allvolume, hardfade, tempo_now, pattplay, tempo, regbd, chandelay[9], mode, pattlen;
+static Uint8 fmchip[0xff], fadeonoff, allvolume, hardfade, tempo_now, pattplay, tempo, regbd, chandelay[9], mode, pattlen;
 static Uint16 posplay, jumppos, speed;
 static Uint16 *patterns = NULL;
 static Uint16 numpatch, numposi, mainvolume;
@@ -198,7 +198,7 @@ void lds_rewind(void)
 	/* init all with 0 */
 	tempo_now = 3;
 	playing = true; songlooped = false;
-	jumping = fadeonoff = allvolume = hardfade = pattplay = posplay = jumppos =	mainvolume = 0;
+	fadeonoff = allvolume = hardfade = pattplay = posplay = jumppos =	mainvolume = 0;
 	memset(channel, 0, sizeof(channel));
 	memset(fmchip, 0, sizeof(fmchip));
 
@@ -347,7 +347,6 @@ int lds_update(void)
 							case 0xf9:
 								vbreak = true;
 								jumppos = comlo & maxpos;
-								jumping = 1;
 								if(jumppos < posplay)
 								{
 									songlooped = true;
