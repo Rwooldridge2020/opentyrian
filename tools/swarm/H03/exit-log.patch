@@ -1,0 +1,423 @@
+diff --git a/src/demo.c b/src/demo.c
+index 18923a6..4e85aac 100644
+--- a/src/demo.c
++++ b/src/demo.c
+@@ -19,6 +19,7 @@
+ #include "demo.h"
+ 
+ #include "config.h"
++#include "demo_exit.h"
+ #include "episodes.h"
+ #include "file.h"
+ #include "keyboard.h"
+@@ -45,6 +46,9 @@ void beginPlayDemo(void)
+ {
+ 	assert(demoFile.f == NULL);
+ 
++#ifdef DEMO_EXIT_LOG
++	demoNum = demoExitFirst(demoNum);
++#endif
+ 	if (++demoNum > 5)
+ 		demoNum = 1;
+ 
+@@ -100,6 +104,12 @@ void beginPlayDemo(void)
+ 	demoKeysWait = memReadU16BE(&reader);
+ 
+ 	assert(reader.size == 0 || reader.error);
++
++#ifdef DEMO_EXIT_LOG
++	demoExitDemo = demoNum;
++	demoExitReads = demoExitRecords = 0;
++	demoExitWait = demoKeysWait;
++#endif
+ }
+ 
+ bool playDemoKeys(void)
+@@ -123,10 +133,19 @@ bool playDemoKeys(void)
+ 		demoKeysWait = memReadU16BE(&reader);
+ 
+ 		assert(reader.size == 0 && !reader.error);
++
++#ifdef DEMO_EXIT_LOG
++		++demoExitRecords;
++#endif
+ 	}
+ 
+ 	demoKeysWait--;
+ 
++#ifdef DEMO_EXIT_LOG
++	++demoExitReads;
++	demoExitWait = demoKeysWait;
++#endif
++
+ 	if (demoKeys & (1 << KEY_SETTING_UP))
+ 		player[0].y -= CURRENT_KEY_SPEED;
+ 	if (demoKeys & (1 << KEY_SETTING_DOWN))
+diff --git a/src/demo_exit.c b/src/demo_exit.c
+new file mode 100644
+index 0000000..0368071
+--- /dev/null
++++ b/src/demo_exit.c
+@@ -0,0 +1,122 @@
++/*
++ * OpenTyrian: A modern cross-platform port of Tyrian
++ * Copyright (C) The OpenTyrian Development Team
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ */
++#include "demo_exit.h"
++
++#include <stdio.h>  // never an empty file, also with the diagnostic off
++
++#ifdef DEMO_EXIT_LOG
++
++#include "player.h"
++#include "varz.h"
++
++#include "SDL.h"
++
++#include <stdbool.h>
++#include <stdlib.h>
++
++int demoExitDemo;
++long demoExitReads, demoExitRecords;
++unsigned demoExitWait;
++
++static long tick;
++static bool knownEnd, knownReally;  // flag values explained by a logged write
++static bool alive;
++static uint armor, exploding;
++
++static void row(const char *event, const char *site, long amount)
++{
++	const Player *p = &player[0];
++	printf("{\"exit\":\"%s\",\"site\":\"%s\",\"amount\":%ld,\"demo\":%d,\"tick\":%ld,"
++	       "\"reads\":%ld,\"records\":%ld,\"wait\":%u,"
++	       "\"alive\":%d,\"shield\":%u,\"armor\":%u,\"exploding\":%u,"
++	       "\"xf\":%u,\"yf\":%u,\"endLevel\":%d,\"reallyEndLevel\":%d,\"levelEnd\":%d}\n",
++	       event, site, amount, demoExitDemo, tick,
++	       demoExitReads, demoExitRecords, demoExitWait,
++	       p->is_alive, p->shield, p->armor, p->exploding_ticks,
++	       p->x_friction_ticks, p->y_friction_ticks, endLevel, reallyEndLevel, levelEnd);
++	fflush(stdout);
++}
++
++int demoExitFirst(int demoNum)
++{
++	const char *first = getenv("DEMO_FIRST");
++	return demoNum == 0 && first != NULL ? atoi(first) - 1 : demoNum;
++}
++
++void demoExitBegin(void)
++{
++	const char *phase = getenv("DEMO_PHASE");  // "x,y" friction ticks
++	uint x, y;
++	if (phase != NULL && sscanf(phase, "%u,%u", &x, &y) == 2)
++	{
++		player[0].x_friction_ticks = x;
++		player[0].y_friction_ticks = y;
++	}
++
++	tick = 0;
++	knownEnd = knownReally = false;
++	alive = player[0].is_alive;
++	armor = player[0].armor;
++	exploding = player[0].exploding_ticks;
++	row("begin", "", 0);
++}
++
++void demoExitWrite(const char *site)
++{
++	knownEnd = endLevel;
++	knownReally = reallyEndLevel;
++	row("write", site, 0);
++}
++
++void demoExitNote(const char *what, int amount) { row(what, "", amount); }
++
++void demoExitTickEnd(void)
++{
++	const Player *p = &player[0];
++	if (p->is_alive != alive)
++		row("life", "", 0);
++	if (p->armor != armor)
++		row("armor", "", (long)p->armor - (long)armor);
++	if (exploding > 0 && p->exploding_ticks == 0)
++		row("exploded", "", 0);
++	if ((endLevel && !knownEnd) || (reallyEndLevel && !knownReally))
++		row("unexplained", "", 0);
++	alive = p->is_alive;
++	armor = p->armor;
++	exploding = p->exploding_ticks;
++
++	const char *key = getenv("DEMO_KEY_TICK");  // control: press Space during this update
++	if (key != NULL && atol(key) == tick)
++	{
++		SDL_Event e = { .key = { .type = SDL_KEYDOWN, .state = SDL_PRESSED,
++		                         .keysym = { .scancode = SDL_SCANCODE_SPACE, .sym = SDLK_SPACE } } };
++		SDL_PushEvent(&e);
++	}
++
++	++tick;
++}
++
++void demoExitLeave(void)
++{
++	--tick;  // the update just completed
++	row("leave", "tyrian2.c:2266", 0);
++	++tick;
++}
++
++#endif
+diff --git a/src/demo_exit.h b/src/demo_exit.h
+new file mode 100644
+index 0000000..efaf8c4
+--- /dev/null
++++ b/src/demo_exit.h
+@@ -0,0 +1,56 @@
++/*
++ * OpenTyrian: A modern cross-platform port of Tyrian
++ * Copyright (C) The OpenTyrian Development Team
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ */
++#ifndef DEMO_EXIT_H
++#define DEMO_EXIT_H
++
++// Diagnostic for demo playback, off unless compiled with -DDEMO_EXIT_LOG.
++// Writes JSON lines to stdout between the lines of tick_trace.h.
++// Site names use the line numbers of the unpatched files at 26e40a2.
++
++#ifdef DEMO_EXIT_LOG
++
++extern long demoExitReads, demoExitRecords;  // input cursor, counted in demo.c
++extern unsigned demoExitWait;
++
++extern int demoExitDemo;                     // demo number, set in demo.c
++
++int demoExitFirst(int demoNum);  // DEMO_FIRST=n starts the cycle at demo n
++void demoExitBegin(void);
++void demoExitWrite(const char *site);  // endLevel or reallyEndLevel was just set
++void demoExitNote(const char *what, int amount);
++void demoExitTickEnd(void);
++void demoExitLeave(void);
++
++#define DEMO_EXIT_BEGIN() demoExitBegin()
++#define DEMO_EXIT_WRITE(site) demoExitWrite(site)
++#define DEMO_EXIT_NOTE(what, amount) demoExitNote(what, amount)
++#define DEMO_EXIT_TICK_END() demoExitTickEnd()
++#define DEMO_EXIT_LEAVE() demoExitLeave()
++
++#else
++
++#define DEMO_EXIT_BEGIN() ((void)0)
++#define DEMO_EXIT_WRITE(site) ((void)0)
++#define DEMO_EXIT_NOTE(what, amount) ((void)0)
++#define DEMO_EXIT_TICK_END() ((void)0)
++#define DEMO_EXIT_LEAVE() ((void)0)
++
++#endif
++
++#endif /* DEMO_EXIT_H */
+diff --git a/src/mainint.c b/src/mainint.c
+index 95f5674..b7728f9 100644
+--- a/src/mainint.c
++++ b/src/mainint.c
+@@ -21,6 +21,7 @@
+ #include "backgrnd.h"
+ #include "config.h"
+ #include "demo.h"
++#include "demo_exit.h"
+ #include "editship.h"
+ #include "episodes.h"
+ #include "file.h"
+@@ -3446,6 +3447,7 @@ redo:
+ 					{
+ 						endLevel = true;
+ 						levelEnd = 40;
++						DEMO_EXIT_WRITE("mainint.c:3447");
+ 					}
+ 				}
+ 
+@@ -3696,7 +3698,10 @@ redo:
+ 	}
+ 
+ 	if (levelEnd > 0 && all_players_dead())
++	{
+ 		reallyEndLevel = true;
++		DEMO_EXIT_WRITE("mainint.c:3699");
++	}
+ 
+ 	/* End Level Fade-Out */
+ 	if (this_player->is_alive && endLevel)
+@@ -3704,12 +3709,16 @@ redo:
+ 		if (levelEnd == 0)
+ 		{
+ 			reallyEndLevel = true;
++			DEMO_EXIT_WRITE("mainint.c:3706");
+ 		}
+ 		else
+ 		{
+ 			this_player->y -= levelEndWarp;
+ 			if (this_player->y < -200)
++			{
+ 				reallyEndLevel = true;
++				DEMO_EXIT_WRITE("mainint.c:3712");
++			}
+ 
+ 			int trail_spacing = 1;
+ 			int trail_y = this_player->y;
+@@ -4784,6 +4793,7 @@ void JE_playerCollide(Player *this_player, JE_byte playerNum_)
+ 					if (armorleft > damageRate)
+ 						armorleft = damageRate;
+ 
++					DEMO_EXIT_NOTE("hit-enemy", armorleft);
+ 					JE_playerDamage(armorleft, this_player);
+ 
+ 					// player ship gets push-back from collision
+diff --git a/src/tyrian2.c b/src/tyrian2.c
+index 33de813..90224ce 100644
+--- a/src/tyrian2.c
++++ b/src/tyrian2.c
+@@ -21,6 +21,7 @@
+ #include "animlib.h"
+ #include "backgrnd.h"
+ #include "demo.h"
++#include "demo_exit.h"
+ #include "episodes.h"
+ #include "file.h"
+ #include "font.h"
+@@ -938,6 +939,7 @@ start_level_first:
+ 	BKwrap3 = BKwrap3to = &megaData3.mainmap[1][0];
+ 
+ 	TRACE_TICKS_BEGIN();
++	DEMO_EXIT_BEGIN();
+ 
+ level_loop:
+ 
+@@ -1691,6 +1693,7 @@ draw_player_shot_loop_end:
+ 
+ 							if (player[i].invulnerable_ticks == 0)
+ 							{
++								DEMO_EXIT_NOTE("hit-shot", temp);
+ 								if ((temp = JE_playerDamage(temp, &player[i])) > 0)
+ 								{
+ 									player[i].x_velocity += (enemyShot[z].sxm * temp) / 2;
+@@ -2010,7 +2013,10 @@ draw_player_shot_loop_end:
+ 			else
+ 			{
+ 				if (playDemo || normalBonusLevelCurrent || bonusLevelCurrent)
++				{
+ 					reallyEndLevel = true;
++					DEMO_EXIT_WRITE("tyrian2.c:2010");
++				}
+ 				else
+ 					JE_dString(VGAScreen, 120, 60, miscText[21], FONT_SHAPES); // game over
+ 
+@@ -2045,6 +2051,7 @@ draw_player_shot_loop_end:
+ 		if (hasInput(INPUT_NO_MOTION))
+ 		{
+ 			reallyEndLevel = true;
++			DEMO_EXIT_WRITE("tyrian2.c:2044");
+ 
+ 			stoppedDemo = true;
+ 		}
+@@ -2235,6 +2242,7 @@ draw_player_shot_loop_end:
+ 		if (allPlayersGone)
+ 		{
+ 			reallyEndLevel = true;
++			DEMO_EXIT_WRITE("tyrian2.c:2231");
+ 		}
+ 	}
+ 
+@@ -2253,6 +2261,7 @@ draw_player_shot_loop_end:
+ 			{
+ 				reallyEndLevel = true;
+ 			}
++			DEMO_EXIT_WRITE("tyrian2.c:2244");
+ 		}
+ 		if (stopBackgrounds)
+ 		{
+@@ -2265,6 +2274,7 @@ draw_player_shot_loop_end:
+ 	}
+ 
+ 	TRACE_TICK_END(0, curLoc, player[0].x, player[0].y, endLevel);
++	DEMO_EXIT_TICK_END();
+ 
+ 	/*Other Network Functions*/
+ 	JE_handleChat();
+@@ -2273,6 +2283,7 @@ draw_player_shot_loop_end:
+ 
+ 	if (reallyEndLevel)
+ 	{
++		DEMO_EXIT_LEAVE();
+ 		goto start_level;
+ 	}
+ 	goto level_loop;
+@@ -4276,12 +4287,14 @@ void JE_eventSystem(void)
+ 		if (allPlayersGone || eventRec[eventLoc-1].eventdat == 1)
+ 		{
+ 			reallyEndLevel = true;
++			DEMO_EXIT_WRITE("tyrian2.c:4270");
+ 		}
+ 		else if (!endLevel)
+ 		{
+ 			readyToEndLevel = false;
+ 			endLevel = true;
+ 			levelEnd = 40;
++			DEMO_EXIT_WRITE("tyrian2.c:4275");
+ 		}
+ 		break;
+ 
+@@ -4648,6 +4661,7 @@ void JE_eventSystem(void)
+ 
+ 	case 36:
+ 		readyToEndLevel = true;
++		DEMO_EXIT_NOTE("event-36", 0);
+ 		break;
+ 
+ 	case 37:
+diff --git a/src/varz.c b/src/varz.c
+index 559ffdb..1d76fa9 100644
+--- a/src/varz.c
++++ b/src/varz.c
+@@ -19,6 +19,7 @@
+ #include "varz.h"
+ 
+ #include "config.h"
++#include "demo_exit.h"
+ #include "editship.h"
+ #include "episodes.h"
+ #include "joystick.h"
+@@ -1027,6 +1028,7 @@ JE_byte JE_playerDamage(JE_byte temp,
+ 					this_player->is_alive = false;
+ 					this_player->exploding_ticks = 60;
+ 					levelEnd = 40;
++					DEMO_EXIT_NOTE("death", temp);
+ 					tempVolume = tyrMusicVolume;
+ 					soundQueue[1] = S_EXPLOSION_22;
+ 				}
