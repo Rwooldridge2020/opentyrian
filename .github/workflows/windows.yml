@@ -64,8 +64,9 @@ jobs:
           bundle_dlls() {
             local name arrow path rest fallback
             echo "Inspecting $1"
-            ldd "$1" | tee /dev/stderr | while read -r name arrow path rest; do
+            ldd "$1" | while read -r name arrow path rest; do
               [[ $arrow == '=>' ]] || continue
+              echo "$name => $path $rest"
               fallback=0
               case ${path,,} in
                 /c/windows/*|*/system32/*) continue ;;
