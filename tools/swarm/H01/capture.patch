@@ -1,0 +1,73 @@
+diff --git a/src/tyrian2.c b/src/tyrian2.c
+index d45a662..6ab1b26 100644
+--- a/src/tyrian2.c
++++ b/src/tyrian2.c
+@@ -3220,6 +3220,68 @@ bool titleScreen(void)
+ 
+ 			JE_loadPic(VGAScreen, 4, false);
+ 
++#ifdef CAPTURE_TITLE
++			{
++				// Write picture 4 as RGBA and exit, before any logo, text or fade.
++				const char *const path = getenv("TITLE_CAPTURE");
++				if (path != NULL)
++				{
++					const int number = pcxpal[4 - 1];
++
++					if (memcmp(colors, palettes[number], sizeof(Palette)) != 0)
++					{
++						fprintf(stderr, "title: palette %d is not selected\n", number);
++						exit(EXIT_FAILURE);
++					}
++
++					if (getenv("TITLE_POKE") != NULL)
++					{
++						// Negative control: give the first pixel another colour.
++						Uint8 *const first = VGAScreen->pixels;
++						for (int i = 0; i < 256; ++i)
++						{
++							if (colors[i].r != colors[*first].r ||
++							    colors[i].g != colors[*first].g ||
++							    colors[i].b != colors[*first].b)
++							{
++								*first = i;
++								break;
++							}
++						}
++					}
++
++					FILE *const f = fopen(path, "wb");
++					if (f == NULL)
++					{
++						perror("title");
++						exit(EXIT_FAILURE);
++					}
++
++					for (int y = 0; y < VGAScreen->h; ++y)
++					{
++						// Rows start every pitch bytes; only w of them are visible.
++						const Uint8 *const row = (const Uint8 *)VGAScreen->pixels + y * VGAScreen->pitch;
++
++						for (int x = 0; x < VGAScreen->w; ++x)
++						{
++							const SDL_Color c = colors[row[x]];
++							const Uint8 rgba[4] = { c.r, c.g, c.b, 255 };
++							fwrite(rgba, 1, sizeof rgba, f);
++						}
++					}
++
++					if (ferror(f) || fclose(f) != 0)
++					{
++						perror("title");
++						exit(EXIT_FAILURE);
++					}
++
++					fprintf(stderr, "title %d %d %d\n", VGAScreen->w, VGAScreen->h, number);
++					exit(EXIT_SUCCESS);
++				}
++			}
++#endif
++
+ 			drawFontHvShadow(VGAScreen, 2, 192, opentyrian_version, FONT_SMALL, 15, 0, false, 1);
+ 
+ 			if (moveTyrianLogoUp)
