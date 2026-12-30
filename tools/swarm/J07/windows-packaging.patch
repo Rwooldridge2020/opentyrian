@@ -1,0 +1,55 @@
+diff --git a/.github/workflows/windows.yml b/.github/workflows/windows.yml
+index 38133e7..2ca2da3 100644
+--- a/.github/workflows/windows.yml
++++ b/.github/workflows/windows.yml
+@@ -57,6 +57,7 @@ jobs:
+         run: ./opentyrian.exe --help
+       - name: Package (exe + DLLs + game data)
+         run: |
++          set -eo pipefail
+           mkdir -p dist/opentyrian/licenses
+           cp opentyrian.exe dist/opentyrian/
+           # bundle every non-system DLL the exe needs (SDL2, SDL2_net, compiler runtime)
+@@ -64,12 +65,39 @@ jobs:
+           cp -r data dist/opentyrian/data
+           cp COPYING dist/opentyrian/COPYING.txt
+           cp doc/tyrian-freeware-license.txt dist/opentyrian/licenses/Tyrian.txt
+-          for pkg in SDL2 SDL2_net; do
+-            cp "$MINGW_PREFIX/share/licenses/$pkg/LICENSE.txt" "dist/opentyrian/licenses/$pkg.txt"
+-          done
++          # MSYS2 renames packages (SDL2 is now provided by sdl2-compat), so take
++          # license paths from the file list of the package that owns each DLL.
++          license() {  # license <dll> <output name>
++            local pkg files
++            pkg=$(pacman -Qqo "$MINGW_PREFIX/bin/$1")
++            files=$(pacman -Qlq "$pkg" | grep -Ei '/share/licenses/.*(licen[cs]e|copying)[^/]*$') ||
++              { echo "::error::no license file in package $pkg"; return 1; }
++            xargs -d '\n' cat -- <<<"$files" > "dist/opentyrian/licenses/$2.txt"
++          }
++          license SDL2.dll SDL2
++          license SDL2_net.dll SDL2_net
++          # sdl2-compat loads SDL3.dll at run time, so ldd on the exe cannot see it
++          if [[ $(pacman -Qqo "$MINGW_PREFIX/bin/SDL2.dll") == *-sdl2-compat ]]; then
++            cp "$MINGW_PREFIX/bin/SDL3.dll" dist/opentyrian/
++            ldd "$MINGW_PREFIX/bin/SDL3.dll" | { grep -iv "system32\|/c/windows" || true; } |
++              awk '{print $3}' | sort -u | xargs -r -I{} cp {} dist/opentyrian/
++            license SDL3.dll SDL3
++          fi
+           cd dist && zip -r "../opentyrian-windows-${{ matrix.arch }}.zip" opentyrian
+       - name: Extract the package
+         run: mkdir -p /tmp/pkgtest && unzip -q "opentyrian-windows-${{ matrix.arch }}.zip" -d /tmp/pkgtest
++      - name: Verify the package contains the license texts
++        run: |
++          cd /tmp/pkgtest/opentyrian
++          required="SDL2 SDL2_net"
++          # PATH has $MINGW_PREFIX/bin, so the run check below cannot catch a missing SDL3.dll
++          if [[ $(pacman -Qqo "$MINGW_PREFIX/bin/SDL2.dll") == *-sdl2-compat ]]; then
++            test -s SDL3.dll || { echo "::error::SDL3.dll is not in the package"; exit 1; }
++            required="$required SDL3"
++          fi
++          for name in $required; do
++            test -s "licenses/$name.txt" || { echo "::error::licenses/$name.txt is missing or empty"; exit 1; }
++          done
+       - name: Verify the package runs from a clean directory
+         run: cd / && /tmp/pkgtest/opentyrian/opentyrian.exe --help
+       - uses: actions/upload-artifact@v7
