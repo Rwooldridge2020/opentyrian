@@ -19,7 +19,7 @@ jobs:
       matrix:
         include:
           - { runner: windows-latest, arch: x86_64, msystem: UCRT64,     prefix: mingw-w64-ucrt-x86_64 }
-          - { runner: windows-11-arm, arch: arm64,  msystem: CLANGARM64, prefix: mingw-w64-clang-aarch64 }
+          - { runner: windows-11-arm, arch: arm64,  msystem: CLANGARM64, prefix: mingw-w64-clang-aarch64, tools: mingw-w64-clang-aarch64-llvm }
     defaults:
       run:
         shell: msys2 {0}
@@ -38,6 +38,7 @@ jobs:
             ${{ matrix.prefix }}-pkgconf
             ${{ matrix.prefix }}-SDL2
             ${{ matrix.prefix }}-SDL2_net
+            ${{ matrix.tools }}
       - name: Compile check (debug, -Werror)
         run: make -j"$(nproc)" debug
       - name: Smoke test
@@ -61,38 +62,28 @@ jobs:
           mkdir -p dist/opentyrian/licenses
           cp opentyrian.exe dist/opentyrian/
           # bundle every non-system DLL the exe needs (SDL2, SDL2_net, compiler runtime)
+          # Read PE imports directly. MSYS2 ldd can miss ARM64 runtime DLLs.
+          dump=objdump
+          if [[ $MSYSTEM == CLANGARM64 ]]; then dump=llvm-objdump; fi
           bundle_dlls() {
-            local name arrow path rest fallback
-            echo "Inspecting $1"
-            ldd "$1" | while read -r name arrow path rest; do
-              [[ $arrow == '=>' ]] || continue
-              echo "$name => $path $rest"
-              fallback=0
-              case ${path,,} in
-                /c/windows/*|*/system32/*) continue ;;
-                not)
-                  # On ARM64 ldd can miss DLLs that Windows finds at runtime.
-                  echo "Checking unresolved import $name from $1"
-                  case ${name,,} in api-ms-win-*.dll|ext-ms-win-*.dll) continue ;; esac
-                  if [[ -f "$MINGW_PREFIX/bin/$name" ]]; then
-                    path="$MINGW_PREFIX/bin/$name"
-                    fallback=1
-                  elif [[ -f "/c/Windows/System32/$name" ]]; then
-                    continue
-                  else
-                    echo "::error::Unresolved DLL $name imported by $1"
-                    exit 1
-                  fi ;;
-              esac
-              # A DLL found by name may have its own imports missing from ldd's tree.
+            local name imports
+            imports=$("$dump" -p "$1")
+            while read -r name; do
+              [[ -n $name ]] || continue
+              echo "$1 imports $name"
+              case ${name,,} in api-ms-win-*.dll|ext-ms-win-*.dll) continue ;; esac
               [[ -f "dist/opentyrian/$name" ]] && continue
-              cp -- "$path" "dist/opentyrian/$name"
-              if (( fallback )); then
-                bundle_dlls "$path"
+              if [[ -f "$MINGW_PREFIX/bin/$name" ]]; then
+                cp -- "$MINGW_PREFIX/bin/$name" "dist/opentyrian/$name"
+                bundle_dlls "$MINGW_PREFIX/bin/$name"
+              elif [[ ! -f "/c/Windows/System32/$name" ]]; then
+                echo "::error::Unresolved DLL $name imported by $1"
+                exit 1
               fi
-            done
+            done < <(awk '/DLL Name:/ {sub(/\r$/, "", $3); print $3}' <<<"$imports")
           }
           bundle_dlls opentyrian.exe
+          test -s dist/opentyrian/SDL2.dll && test -s dist/opentyrian/SDL2_net.dll || exit 1
           cp -r data dist/opentyrian/data
           cp COPYING dist/opentyrian/COPYING.txt
           cp doc/tyrian-freeware-license.txt dist/opentyrian/licenses/Tyrian.txt
