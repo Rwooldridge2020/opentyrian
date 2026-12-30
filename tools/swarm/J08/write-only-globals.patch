@@ -1,0 +1,135 @@
+diff --git a/src/game_menu.c b/src/game_menu.c
+index df5ee29..e0641a8 100644
+--- a/src/game_menu.c
++++ b/src/game_menu.c
+@@ -91,7 +91,6 @@ static JE_integer col, colC;
+ static JE_byte lastCurSel;
+ static JE_integer curMenu;
+ static JE_byte curSel[MENU_MAX]; /* [1..maxmenu] */
+-static JE_byte curItemType, curItem, cursor;
+ static JE_boolean leftPower, rightPower, rightPowerAfford;
+ static JE_byte currentCube;
+ 
+@@ -180,9 +179,6 @@ void JE_itemScreen(void)
+ 
+ 	col = 1;
+ 	gameLoaded = false;
+-	curItemType = 1;
+-	cursor = 1;
+-	curItem = 0;
+ 
+ 	for (unsigned int i = 0; i < COUNTOF(curSel); ++i)
+ 		curSel[i] = 2;
+diff --git a/src/lds_play.c b/src/lds_play.c
+index 9da8658..de727c0 100644
+--- a/src/lds_play.c
++++ b/src/lds_play.c
+@@ -77,7 +77,7 @@ static SoundBank *soundbank = NULL;
+ static Channel channel[9];
+ static Position *positions = NULL;
+ 
+-static Uint8 fmchip[0xff], jumping, fadeonoff, allvolume, hardfade, tempo_now, pattplay, tempo, regbd, chandelay[9], mode, pattlen;
++static Uint8 fmchip[0xff], fadeonoff, allvolume, hardfade, tempo_now, pattplay, tempo, regbd, chandelay[9], mode, pattlen;
+ static Uint16 posplay, jumppos, speed;
+ static Uint16 *patterns = NULL;
+ static Uint16 numpatch, numposi, mainvolume;
+@@ -198,7 +198,7 @@ void lds_rewind(void)
+ 	/* init all with 0 */
+ 	tempo_now = 3;
+ 	playing = true; songlooped = false;
+-	jumping = fadeonoff = allvolume = hardfade = pattplay = posplay = jumppos =	mainvolume = 0;
++	fadeonoff = allvolume = hardfade = pattplay = posplay = jumppos =	mainvolume = 0;
+ 	memset(channel, 0, sizeof(channel));
+ 	memset(fmchip, 0, sizeof(fmchip));
+ 
+@@ -347,7 +347,6 @@ int lds_update(void)
+ 							case 0xf9:
+ 								vbreak = true;
+ 								jumppos = comlo & maxpos;
+-								jumping = 1;
+ 								if(jumppos < posplay)
+ 								{
+ 									songlooped = true;
+diff --git a/src/nortsong.c b/src/nortsong.c
+index 2ec1f37..547b5bb 100644
+--- a/src/nortsong.c
++++ b/src/nortsong.c
+@@ -43,8 +43,6 @@ JE_word tempVolume;
+ // The PIT was configured to generate an interrupt every `speed` cycles, which
+ // decremented `frameCount`.
+ 
+-static Uint16 frameSpeed = 0x4300;
+-
+ // Fixed point UQ6.10 in milliseconds.
+ static Uint16 framePeriod = ((Uint64)0x4300 << 10) * 1000 * 88 * 3 / 315000000;
+ 
+@@ -54,7 +52,6 @@ static Uint32 frameCount2End = 0;
+ 
+ void setFrameSpeed(Uint16 speed)  // FKA NortSong.speed and NortSong.setTimerInt
+ {
+-	frameSpeed = speed;
+ 	framePeriod = ((Uint64)speed << 10) * 1000 * 88 * 3 / 315000000;
+ 
+ 	Uint32 now = SDL_GetTicks() << 10;
+diff --git a/src/opl.c b/src/opl.c
+index 2b763c4..47bd62c 100644
+--- a/src/opl.c
++++ b/src/opl.c
+@@ -151,8 +151,8 @@ static op_type op[MAXOPERATORS];
+ static Bits int_samplerate;
+ 
+ static Bit8u status;
+-static Bit32u opl_index;
+ #if defined(OPLTYPE_IS_OPL3)
++static Bit32u opl_index;
+ static Bit8u adlibreg[512];	// adlib register set (including second set)
+ static Bit8u wave_sel[44];		// waveform selection
+ #else
+@@ -675,7 +675,9 @@ void adlib_init(Bit32u samplerate) {
+ 	}
+ 
+ 	status = 0;
++#if defined(OPLTYPE_IS_OPL3)
+ 	opl_index = 0;
++#endif
+ 
+ 
+ 	// create vibrato table
+@@ -1064,13 +1066,15 @@ Bitu adlib_reg_read(Bitu port) {
+ }
+ 
+ void adlib_write_index(Bitu port, Bit8u val) {
+-	(void) port;
+-	opl_index = val;
+ #if defined(OPLTYPE_IS_OPL3)
++	opl_index = val;
+ 	if ((port&3)!=0) {
+ 		// possibly second set
+ 		if (((adlibreg[0x105]&1)!=0) || (opl_index==5)) opl_index |= ARC_SECONDSET;
+ 	}
++#else
++	(void) port;
++	(void) val;
+ #endif
+ }
+ 
+diff --git a/src/starlib.c b/src/starlib.c
+index 8db1a05..fd8b112 100644
+--- a/src/starlib.c
++++ b/src/starlib.c
+@@ -35,7 +35,6 @@ struct JE_StarType
+ };
+ 
+ static int tempX, tempY;
+-static JE_boolean run;
+ static struct JE_StarType star[starlib_MAX_STARS];
+ 
+ static JE_byte setup;
+@@ -220,7 +219,6 @@ bool starLibMain(KeyboardInput *const keyboardInput)  // FKA StarLib.Main
+ 			case SDL_SCANCODE_X:
+ 			case KEY_COMBO(KMOD_SHIFT, SDL_SCANCODE_X):
+ 			case SDL_SCANCODE_ESCAPE:
+-				run = false;
+ 				break;
+ 			case SDL_SCANCODE_LEFTBRACKET:
+ 				pColor--;
