@@ -1,0 +1,54 @@
+diff --git a/src/mtrand.c b/src/mtrand.c
+index 3b9a2d4..f71a508 100644
+--- a/src/mtrand.c
++++ b/src/mtrand.c
+@@ -50,6 +50,10 @@
+ 
+ MtState mt_global;
+ 
++#ifdef SWARM_RNG_COUNT
++unsigned long mt_global_calls;
++#endif
++
+ void mt_srand_r(MtState *mt, unsigned long s)
+ {
+ 	int i;
+@@ -62,6 +66,10 @@ void mt_srand_r(MtState *mt, unsigned long s)
+ 	mt->p0 = 0;
+ 	mt->p1 = 1;
+ 	mt->pm = M;
++#ifdef SWARM_RNG_COUNT
++	if (mt == &mt_global)
++		mt_global_calls = 0;
++#endif
+ }
+ 
+ /* generates a random number on the interval [0,0xffffffff] */
+@@ -69,6 +77,11 @@ unsigned long mt_rand_r(MtState *mt)
+ {
+ 	unsigned long y;
+ 
++#ifdef SWARM_RNG_COUNT
++	if (mt == &mt_global)
++		++mt_global_calls;
++#endif
++
+ 	/* Twisted feedback */
+ 	y = mt->x[mt->p0] = mt->x[mt->pm] ^ (((mt->x[mt->p0] & UPPER_MASK) | (mt->x[mt->p1] & LOWER_MASK)) >> 1) ^ ((~(mt->x[mt->p1] & 1)+1) & MATRIX_A);
+ 	mt->p0 = mt->p1++;
+diff --git a/src/mtrand.h b/src/mtrand.h
+index 677ef72..2edfa86 100644
+--- a/src/mtrand.h
++++ b/src/mtrand.h
+@@ -39,6 +39,11 @@ float mt_rand_lt1_r(MtState *mt);
+ /* The generator used by mt_rand() etc. */
+ extern MtState mt_global;
+ 
++#ifdef SWARM_RNG_COUNT
++/* Draws from mt_global since it was last seeded. */
++extern unsigned long mt_global_calls;
++#endif
++
+ static inline void mt_srand(unsigned long s)
+ {
+ 	mt_srand_r(&mt_global, s);
