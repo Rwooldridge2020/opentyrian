@@ -91,7 +91,6 @@ static JE_integer col, colC;
 static JE_byte lastCurSel;
 static JE_integer curMenu;
 static JE_byte curSel[MENU_MAX]; /* [1..maxmenu] */
-static JE_byte curItemType, curItem, cursor;
 static JE_boolean leftPower, rightPower, rightPowerAfford;
 static JE_byte currentCube;
 
@@ -180,9 +179,6 @@ void JE_itemScreen(void)
 
 	col = 1;
 	gameLoaded = false;
-	curItemType = 1;
-	cursor = 1;
-	curItem = 0;
 
 	for (unsigned int i = 0; i < COUNTOF(curSel); ++i)
 		curSel[i] = 2;

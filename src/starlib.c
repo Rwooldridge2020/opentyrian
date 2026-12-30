@@ -35,7 +35,6 @@ struct JE_StarType
 };
 
 static int tempX, tempY;
-static JE_boolean run;
 static struct JE_StarType star[starlib_MAX_STARS];
 
 static JE_byte setup;
@@ -220,7 +219,6 @@ bool starLibMain(KeyboardInput *const keyboardInput)  // FKA StarLib.Main
 			case SDL_SCANCODE_X:
 			case KEY_COMBO(KMOD_SHIFT, SDL_SCANCODE_X):
 			case SDL_SCANCODE_ESCAPE:
-				run = false;
 				break;
 			case SDL_SCANCODE_LEFTBRACKET:
 				pColor--;
