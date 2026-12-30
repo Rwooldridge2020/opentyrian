@@ -61,7 +61,29 @@ jobs:
           mkdir -p dist/opentyrian/licenses
           cp opentyrian.exe dist/opentyrian/
           # bundle every non-system DLL the exe needs (SDL2, SDL2_net, compiler runtime)
-          ldd opentyrian.exe | grep -iv "system32\|/c/windows" | awk '{print $3}' | sort -u | xargs -I{} cp {} dist/opentyrian/
+          bundle_dlls() {
+            local name arrow path rest
+            ldd "$1" | while read -r name arrow path rest; do
+              [[ $arrow == '=>' ]] || continue
+              case ${path,,} in
+                /c/windows/*|*/system32/*) continue ;;
+                not)
+                  # On ARM64 ldd can miss DLLs that Windows finds at runtime.
+                  echo "Checking unresolved import $name from $1"
+                  case ${name,,} in api-ms-win-*.dll|ext-ms-win-*.dll) continue ;; esac
+                  if [[ -f "$MINGW_PREFIX/bin/$name" ]]; then
+                    path="$MINGW_PREFIX/bin/$name"
+                  elif [[ -f "/c/Windows/System32/$name" ]]; then
+                    continue
+                  else
+                    echo "::error::Unresolved DLL $name imported by $1"
+                    exit 1
+                  fi ;;
+              esac
+              cp -- "$path" dist/opentyrian/
+            done
+          }
+          bundle_dlls opentyrian.exe
           cp -r data dist/opentyrian/data
           cp COPYING dist/opentyrian/COPYING.txt
           cp doc/tyrian-freeware-license.txt dist/opentyrian/licenses/Tyrian.txt
@@ -79,8 +101,7 @@ jobs:
           # sdl2-compat loads SDL3.dll at run time, so ldd on the exe cannot see it
           if [[ $(pacman -Qqo "$MINGW_PREFIX/bin/SDL2.dll") == *-sdl2-compat ]]; then
             cp "$MINGW_PREFIX/bin/SDL3.dll" dist/opentyrian/
-            ldd "$MINGW_PREFIX/bin/SDL3.dll" | { grep -iv "system32\|/c/windows" || true; } |
-              awk '{print $3}' | sort -u | xargs -r -I{} cp {} dist/opentyrian/
+            bundle_dlls "$MINGW_PREFIX/bin/SDL3.dll"
             license SDL3.dll SDL3
           fi
           cd dist && zip -r "../opentyrian-windows-${{ matrix.arch }}.zip" opentyrian
@@ -99,7 +120,7 @@ jobs:
             test -s "licenses/$name.txt" || { echo "::error::licenses/$name.txt is missing or empty"; exit 1; }
           done
       - name: Verify the package runs from a clean directory
-        run: cd / && /tmp/pkgtest/opentyrian/opentyrian.exe --help
+        run: cd / && PATH=/c/Windows/System32 /tmp/pkgtest/opentyrian/opentyrian.exe --help
       - uses: actions/upload-artifact@v7
         with:
           name: opentyrian-windows-${{ matrix.arch }}
